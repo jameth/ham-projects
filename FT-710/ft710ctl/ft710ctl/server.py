@@ -136,6 +136,11 @@ def create_app(
 
     @app.post("/api/raw")
     async def post_raw(req: RawRequest) -> dict:
+        """Send one raw CAT frame and return the radio's answer.
+
+        Meant for Read frames. Set frames produce no answer on the FT-710
+        (AI is off), so they time out and return 408 even when accepted.
+        """
         if radio is None:
             raise HTTPException(status_code=503, detail="radio not initialized")
         # Frame validation: ASCII-only, must end with ";".

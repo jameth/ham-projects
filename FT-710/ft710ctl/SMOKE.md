@@ -37,15 +37,22 @@ USB cable: (model)
 - [ ] Set mode WF_CURSOR_EXPAND
 - [ ] Set mode WF_FIX_NORMAL
 - [ ] Set mode WF_FIX_EXPAND
+- [ ] AF-FFT ATT 0 / 10 / 20 dB; verify radio display
+- [ ] OSC level ATT 0 / 10 / 20 dB
+- [ ] OSC time 1 ms → 300 ms; verify one field changing does not reset
+      the other two (SS07 carries all three)
 
 ## Tuning panel
 - [ ] VFO A → 14.250 MHz
 - [ ] VFO B → 7.074 MHz
 - [ ] Swap VFOs
 - [ ] Mode cycle: USB / LSB / CW-U / CW-L / FM / AM / DATA-U
-- [ ] Band cycle: 160m → 10m via UI
+- [ ] Band cycle: 160m → 10m via UI; displayed VFO/mode follow each change
+- [ ] Swap VFOs; displayed VFO A/B frequencies update
 - [ ] Split on / off
-- [ ] CLAR on / off
+- [ ] CLAR on / off; checkbox reflects read-back (check second tab too)
+- [ ] Typing a VFO frequency does not retune until Enter/blur
+- [ ] Filter width dropdown shows Hz labels in SSB and CW modes
 
 ## RX DSP panel
 - [ ] Preamp IPO → AMP1 → AMP2
@@ -62,9 +69,15 @@ USB cable: (model)
 - [ ] Filter width dropdown
 
 ## Meters
-- [ ] S-meter updates as I tune across an HF signal
-- [ ] AF gain slider audible
+- [ ] S-meter updates as I tune across an HF signal (no UI interaction;
+      250 ms poll)
+- [ ] AF gain slider audible; a fast drag stays smooth (throttled sends)
 - [ ] RF gain slider observable
+- [ ] SWR / PO / ALC bars move during a low-power TX into a dummy load
+
+## Front-panel sync
+- [ ] Turn the VFO dial on the radio → UI frequency follows within ~1 s
+- [ ] Change mode at the radio → UI mode follows within ~1 s
 
 ## Multi-client sync
 - [ ] Open UI in a second browser tab
@@ -72,8 +85,10 @@ USB cable: (model)
 - [ ] Tab 2 updates within ~200 ms
 
 ## Disconnect/reconnect
-- [ ] Unplug USB → red banner appears within 5 s
-- [ ] Replug USB → green banner returns
+- [ ] Unplug USB → red banner appears within 5 s (without touching the UI)
+- [ ] While unplugged, banner stays red — no green flaps between retries
+- [ ] While unplugged, a UI set logs a console error; socket stays alive
+- [ ] Replug USB → green banner returns (after probe answer)
 - [ ] UI mirrors current radio state after reconnect
 
 ## Issues found
