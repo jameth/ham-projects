@@ -64,3 +64,36 @@ async def test_pending_next_frame_resolves_on_close():
     await port.close()
     with pytest.raises(PortClosed):
         await asyncio.wait_for(pending, timeout=1.0)
+
+
+async def test_send_after_write_fault_raises():
+    """After the writer dies on a serial error, send() must refuse frames
+    instead of silently queueing them for a writer that no longer exists."""
+    faults = []
+    fs = FakeSerial()
+    port = RadioPort(factory=lambda: fs, write_gap_s=0, on_fault=faults.append)
+    await port.open()
+    fs.raise_on_next_write = IOError("simulated unplug")
+    await port.send(b"FA;")  # accepted; writer faults trying to write it
+    await asyncio.sleep(0.05)
+    assert len(faults) == 1
+    with pytest.raises(PortClosed):
+        await port.send(b"FB;")
+    await port.close()
+
+
+async def test_reopen_clears_fault():
+    faults = []
+    fs1 = FakeSerial()
+    fs2 = FakeSerial()
+    serials = iter([fs1, fs2])
+    port = RadioPort(factory=lambda: next(serials), write_gap_s=0, on_fault=faults.append)
+    await port.open()
+    fs1.raise_on_next_write = IOError("simulated unplug")
+    await port.send(b"FA;")
+    await asyncio.sleep(0.05)
+    await port.reopen()
+    await port.send(b"FB;")  # must not raise
+    await asyncio.sleep(0.05)
+    assert fs2.writes == [b"FB;"]
+    await port.close()

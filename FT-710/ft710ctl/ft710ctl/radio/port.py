@@ -38,6 +38,7 @@ class RadioPort:
         self._writer_task: asyncio.Task | None = None
         self._reader_task: asyncio.Task | None = None
         self._open: bool = False
+        self._faulted: bool = False
 
     async def open(self) -> None:
         if self._open:
@@ -46,6 +47,7 @@ class RadioPort:
         self._outbound = asyncio.Queue()
         self._inbound = asyncio.Queue()
         self._open = True
+        self._faulted = False
         self._writer_task = asyncio.create_task(self._writer())
         self._reader_task = asyncio.create_task(self._reader())
 
@@ -76,6 +78,8 @@ class RadioPort:
     async def send(self, frame: bytes) -> None:
         if not self._open:
             raise PortClosed("port is closed")
+        if self._faulted:
+            raise PortClosed("port faulted; awaiting reconnect")
         await self._outbound.put(frame)
 
     async def next_frame(self) -> bytes:
@@ -97,6 +101,7 @@ class RadioPort:
         except asyncio.CancelledError:
             raise
         except Exception as exc:
+            self._faulted = True
             if self._on_fault is not None:
                 self._on_fault(exc)
 
@@ -109,5 +114,6 @@ class RadioPort:
         except asyncio.CancelledError:
             raise
         except Exception as exc:
+            self._faulted = True
             if self._on_fault is not None:
                 self._on_fault(exc)
