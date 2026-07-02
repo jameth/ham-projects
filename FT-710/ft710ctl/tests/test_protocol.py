@@ -474,49 +474,52 @@ def test_encode_set_scope_color_rejects_out_of_range():
         protocol.encode_set_scope_color(12)
 
 
-# SS07 byte layout per CAT manual p.21:
-#   SS 0 7 P3 P4 P5 P6 P7 ;     (10 bytes total)
-#   P3       = AF-FFT/OSC level mode digit (0..5)
-#   P4 - P5  = 2-digit OSC time index "00".."05" (1/3/10/30/100/300 ms)
-#   P6 - P7  = fixed "00"
+# SS07 byte layout per CAT manual p.21 (positions 3-10):
+#   S S P1 P2 P3 P4 P5 P6 P7 ;   with P1=0, P2=7
+#   P3 = AF-FFT ATT     0: 0 dB   1: 10 dB   2: 20 dB
+#   P4 = OSC Level ATT  0: 0 dB   1: 10 dB   2: 20 dB
+#   P5 = OSC Time       0: 1 ms  1: 3 ms  2: 10 ms  3: 30 ms  4: 100 ms  5: 300 ms
+#   P6 - P7 = fixed "00"
 AF_FFT_CASES = [
-    ("AF_FFT_0DB", 0), ("AF_FFT_10DB", 1), ("AF_FFT_20DB", 2),
-    ("OSC_0DB", 3), ("OSC_10DB", 4), ("OSC_20DB", 5),
+    # (afft_att, osc_att, osc_time, frame)
+    (0, 0, 0, b"SS0700000;"),
+    (1, 0, 0, b"SS0710000;"),
+    (2, 0, 0, b"SS0720000;"),
+    (0, 1, 0, b"SS0701000;"),
+    (0, 2, 3, b"SS0702300;"),
+    (2, 2, 5, b"SS0722500;"),
 ]
 
 
-@pytest.mark.parametrize("name,digit", AF_FFT_CASES)
-def test_encode_set_af_fft_mode(name, digit):
-    mode = protocol.AfFftMode[name]
-    assert protocol.encode_set_af_fft_mode(mode) == f"SS07{digit}0000;".encode("ascii")
+@pytest.mark.parametrize("afft_att,osc_att,osc_time,frame", AF_FFT_CASES)
+def test_encode_set_af_fft(afft_att, osc_att, osc_time, frame):
+    assert protocol.encode_set_af_fft(afft_att, osc_att, osc_time) == frame
 
 
-def test_encode_set_af_fft_mode_with_osc_time():
-    # OSC_0DB mode (digit "3") at osc_time_index=2 → b"SS0730200;" (10 bytes)
-    assert protocol.encode_set_af_fft_mode(protocol.AfFftMode.OSC_0DB, osc_time_index=2) == b"SS0730200;"
-
-
-def test_encode_set_af_fft_mode_rejects_invalid_osc_time():
+@pytest.mark.parametrize(
+    "afft_att,osc_att,osc_time",
+    [(3, 0, 0), (-1, 0, 0), (0, 3, 0), (0, -1, 0), (0, 0, 6), (0, 0, -1)],
+)
+def test_encode_set_af_fft_rejects_out_of_range(afft_att, osc_att, osc_time):
     with pytest.raises(ValueError):
-        protocol.encode_set_af_fft_mode(protocol.AfFftMode.AF_FFT_0DB, osc_time_index=6)
+        protocol.encode_set_af_fft(afft_att, osc_att, osc_time)
 
 
 def test_encode_read_af_fft():
     assert protocol.encode_read_af_fft() == b"SS07;"
 
 
-@pytest.mark.parametrize("name,digit", AF_FFT_CASES)
-def test_decode_af_fft(name, digit):
-    mode = protocol.AfFftMode[name]
-    frame = f"SS07{digit}0000;".encode("ascii")
-    assert protocol.decode(frame) == protocol.AfFftUpdate(mode=mode, osc_time_index=0)
-
-
-def test_decode_af_fft_with_osc_time():
-    # Round-trip OSC_0DB with osc_time_index=3 confirms the 2-byte field.
-    assert protocol.decode(b"SS0730300;") == protocol.AfFftUpdate(
-        mode=protocol.AfFftMode.OSC_0DB, osc_time_index=3
+@pytest.mark.parametrize("afft_att,osc_att,osc_time,frame", AF_FFT_CASES)
+def test_decode_af_fft(afft_att, osc_att, osc_time, frame):
+    assert protocol.decode(frame) == protocol.AfFftUpdate(
+        afft_att=afft_att, osc_att=osc_att, osc_time_index=osc_time
     )
+
+
+def test_decode_af_fft_rejects_out_of_range_digits():
+    # P3 > 2, P4 > 2, P5 > 5 must all fall through to UnknownFrame.
+    for raw in (b"SS0730000;", b"SS0703000;", b"SS0700600;"):
+        assert protocol.decode(raw) == protocol.UnknownFrame(raw=raw)
 
 
 def test_decode_af_fft_rejects_old_11_byte_form():

@@ -15,6 +15,15 @@ def test_apply_smeter_update():
     assert delta == {"field": "meters.smeter_raw", "value": 128}
 
 
+def test_apply_af_fft_update():
+    rs = state.RadioState()
+    delta = rs.apply(protocol.AfFftUpdate(afft_att=2, osc_att=1, osc_time_index=3))
+    assert rs.scope.af_fft.afft_att == 2
+    assert rs.scope.af_fft.osc_att == 1
+    assert rs.scope.af_fft.osc_time_index == 3
+    assert delta == {"field": "scope.af_fft", "value": rs.scope.af_fft}
+
+
 def test_apply_unknown_returns_none():
     rs = state.RadioState()
     assert rs.apply(protocol.UnknownFrame(raw=b"XX0;")) is None

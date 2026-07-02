@@ -35,7 +35,9 @@ _SET_DISPATCH: dict[str, tuple[str, type | None]] = {
     "scope.peak": ("set_scope_peak", protocol.ScopePeak),
     "scope.marker": ("set_scope_marker", None),
     "scope.color": ("set_scope_color", None),
-    "scope.af_fft.mode": ("set_af_fft_mode", protocol.AfFftMode),
+    "scope.af_fft.afft_att": ("set_af_fft_att", None),
+    "scope.af_fft.osc_att": ("set_af_fft_osc_att", None),
+    "scope.af_fft.osc_time_index": ("set_af_fft_osc_time", None),
     # Tuning
     "tuning.vfo_a_hz": ("set_vfo_a_hz", None),
     "tuning.vfo_b_hz": ("set_vfo_b_hz", None),

@@ -219,18 +219,10 @@ class ScopeColorUpdate:
     color: int  # 1..11
 
 
-class AfFftMode(Enum):
-    AF_FFT_0DB = "0"
-    AF_FFT_10DB = "1"
-    AF_FFT_20DB = "2"
-    OSC_0DB = "3"
-    OSC_10DB = "4"
-    OSC_20DB = "5"
-
-
 @dataclass(frozen=True)
 class AfFftUpdate:
-    mode: "AfFftMode"
+    afft_att: int  # 0..2 → AF-FFT ATT 0/10/20 dB
+    osc_att: int  # 0..2 → OSC Level ATT 0/10/20 dB
     osc_time_index: int  # 0..5 → 1, 3, 10, 30, 100, 300 ms
 
 
@@ -552,14 +544,17 @@ def encode_set_scope_color(color: int) -> bytes:
     return f"SS03{digit}0000;".encode("ascii")
 
 
-def encode_set_af_fft_mode(mode: AfFftMode, osc_time_index: int = 0) -> bytes:
+def encode_set_af_fft(afft_att: int, osc_att: int, osc_time_index: int) -> bytes:
     # SS07 10-byte frame: SS 0 7 P3 P4 P5 P6 P7 ;
-    #   P3       = mode digit (AF-FFT/OSC level)
-    #   P4 - P5  = 2-digit OSC time index "00".."05" (1/3/10/30/100/300 ms)
-    #   P6 - P7  = fixed "00"
+    #   P3 = AF-FFT ATT (0..2), P4 = OSC Level ATT (0..2),
+    #   P5 = OSC Time index (0..5), P6-P7 = fixed "00"
+    if not (0 <= afft_att <= 2):
+        raise ValueError(f"afft_att {afft_att} out of range 0..2")
+    if not (0 <= osc_att <= 2):
+        raise ValueError(f"osc_att {osc_att} out of range 0..2")
     if not (0 <= osc_time_index <= 5):
         raise ValueError(f"osc_time_index {osc_time_index} out of range 0..5")
-    return f"SS07{mode.value}{osc_time_index:02d}00;".encode("ascii")
+    return f"SS07{afft_att}{osc_att}{osc_time_index}00;".encode("ascii")
 
 
 def encode_read_af_fft() -> bytes:
@@ -668,16 +663,15 @@ def decode(frame: bytes) -> RadioUpdate:
         and frame[:4] == b"SS07"
         and frame[-1:] == b";"
         and frame[7:9] == b"00"
-        and frame[5:7].isdigit()
+        and frame[4:7].isdigit()
     ):
-        try:
-            mode = AfFftMode(chr(frame[4]))
-        except ValueError:
-            pass
-        else:
-            osc = int(frame[5:7])
-            if 0 <= osc <= 5:
-                return AfFftUpdate(mode=mode, osc_time_index=osc)
+        afft_att = int(frame[4:5])
+        osc_att = int(frame[5:6])
+        osc_time = int(frame[6:7])
+        if afft_att <= 2 and osc_att <= 2 and osc_time <= 5:
+            return AfFftUpdate(
+                afft_att=afft_att, osc_att=osc_att, osc_time_index=osc_time
+            )
     if len(frame) == 10 and frame[:4] == b"SS05" and frame[-1:] == b";":
         digit = chr(frame[4])
         if digit in _SPAN_KHZ_BY_DIGIT and frame[5:9] == b"0000":

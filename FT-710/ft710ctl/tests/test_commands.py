@@ -170,24 +170,39 @@ async def test_set_scope_color_invalid_no_writes():
     await radio.stop()
 
 
-async def test_set_af_fft_mode_round_trip():
-    from ft710ctl.radio import protocol
+async def test_set_af_fft_att_round_trip():
     fs = FakeSerial()
-    fs.on(b"SS07;", b"SS0730000;")  # OSC_0DB, osc_time=0
+    fs.on(b"SS07;", b"SS0710000;")  # AF-FFT ATT=10dB, OSC ATT=0, time=0
     radio = Radio(factory=lambda: fs, write_gap_s=0)
     await radio.start()
-    await radio.set_af_fft_mode(protocol.AfFftMode.OSC_0DB)
+    await radio.set_af_fft_att(1)
     await asyncio.sleep(0.05)
-    assert radio.state.scope.af_fft.mode == protocol.AfFftMode.OSC_0DB
+    assert fs.writes[0] == b"SS0710000;"
+    assert radio.state.scope.af_fft.afft_att == 1
     await radio.stop()
 
 
-async def test_set_af_fft_mode_non_enum_no_writes():
+async def test_set_af_fft_osc_verbs_carry_current_state():
+    # Setting one SS07 field must not clobber the others: the frame carries
+    # the current state values for the two untouched fields.
     fs = FakeSerial()
     radio = Radio(factory=lambda: fs, write_gap_s=0)
     await radio.start()
-    with pytest.raises(TypeError):
-        await radio.set_af_fft_mode("OSC_0DB")
+    # Seed state as if the radio had reported ATT=20dB / OSC ATT=10dB / 30ms.
+    await fs.push(b"SS0721300;")
+    await asyncio.sleep(0.05)
+    await radio.set_af_fft_osc_time(5)
+    await asyncio.sleep(0.05)
+    assert fs.writes[0] == b"SS0721500;"
+    await radio.stop()
+
+
+async def test_set_af_fft_osc_att_invalid_no_writes():
+    fs = FakeSerial()
+    radio = Radio(factory=lambda: fs, write_gap_s=0)
+    await radio.start()
+    with pytest.raises(ValueError):
+        await radio.set_af_fft_osc_att(3)
     assert fs.writes == []
     await radio.stop()
 

@@ -172,14 +172,31 @@ class Radio:
         await self.port.send(protocol.encode_set_scope_color(color))
         await self._enqueue_read(b"SS03;")
 
-    async def set_af_fft_mode(
-        self, mode: protocol.AfFftMode, osc_time_index: int = 0
+    async def _set_af_fft(
+        self,
+        afft_att: int | None = None,
+        osc_att: int | None = None,
+        osc_time_index: int | None = None,
     ) -> None:
-        _require_enum(mode, protocol.AfFftMode)
-        await self.port.send(
-            protocol.encode_set_af_fft_mode(mode, osc_time_index=osc_time_index)
+        # SS07 Set carries all three fields; fill unspecified ones from the
+        # current state so setting one doesn't clobber the others.
+        cur = self.state.scope.af_fft
+        frame = protocol.encode_set_af_fft(
+            afft_att if afft_att is not None else (cur.afft_att or 0),
+            osc_att if osc_att is not None else (cur.osc_att or 0),
+            osc_time_index if osc_time_index is not None else (cur.osc_time_index or 0),
         )
+        await self.port.send(frame)
         await self._enqueue_read(protocol.encode_read_af_fft())
+
+    async def set_af_fft_att(self, afft_att: int) -> None:
+        await self._set_af_fft(afft_att=afft_att)
+
+    async def set_af_fft_osc_att(self, osc_att: int) -> None:
+        await self._set_af_fft(osc_att=osc_att)
+
+    async def set_af_fft_osc_time(self, osc_time_index: int) -> None:
+        await self._set_af_fft(osc_time_index=osc_time_index)
 
     async def set_vfo_a_hz(self, hz: int) -> None:
         await self.port.send(protocol.encode_set_vfo_a_hz(hz))

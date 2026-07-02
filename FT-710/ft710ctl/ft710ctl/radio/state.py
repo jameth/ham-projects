@@ -14,8 +14,9 @@ from . import protocol
 
 @dataclass
 class AfFftState:
-    mode: protocol.AfFftMode | None = None
-    osc_time_index: int = 0
+    afft_att: int | None = None  # 0..2 → 0/10/20 dB
+    osc_att: int | None = None  # 0..2 → 0/10/20 dB
+    osc_time_index: int | None = None  # 0..5 → 1..300 ms
 
 
 @dataclass
@@ -118,7 +119,8 @@ def _apply_update(rs: RadioState, update):
         rs.scope.color = update.color
         return "scope.color", update.color
     if isinstance(update, protocol.AfFftUpdate):
-        rs.scope.af_fft.mode = update.mode
+        rs.scope.af_fft.afft_att = update.afft_att
+        rs.scope.af_fft.osc_att = update.osc_att
         rs.scope.af_fft.osc_time_index = update.osc_time_index
         return "scope.af_fft", rs.scope.af_fft
     # Tuning
