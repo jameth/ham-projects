@@ -64,6 +64,12 @@ class RxDspState:
 @dataclass
 class MetersState:
     smeter_raw: int | None = None
+    comp_raw: int | None = None
+    alc_raw: int | None = None
+    po_raw: int | None = None
+    swr_raw: int | None = None
+    idd_raw: int | None = None
+    vdd_raw: int | None = None
     af_gain: int | None = None
     rf_gain: int | None = None
 
@@ -193,6 +199,10 @@ def _apply_update(rs: RadioState, update):
     if isinstance(update, protocol.SmeterUpdate):
         rs.meters.smeter_raw = update.raw
         return "meters.smeter_raw", update.raw
+    if isinstance(update, protocol.MeterUpdate):
+        field_name = _METER_FIELDS[update.kind]
+        setattr(rs.meters, field_name, update.raw)
+        return f"meters.{field_name}", update.raw
     if isinstance(update, protocol.AfGainUpdate):
         rs.meters.af_gain = update.value
         return "meters.af_gain", update.value
@@ -200,3 +210,14 @@ def _apply_update(rs: RadioState, update):
         rs.meters.rf_gain = update.value
         return "meters.rf_gain", update.value
     return None, None
+
+
+_METER_FIELDS = {
+    protocol.MeterKind.S: "smeter_raw",  # same field the SM answer feeds
+    protocol.MeterKind.COMP: "comp_raw",
+    protocol.MeterKind.ALC: "alc_raw",
+    protocol.MeterKind.PO: "po_raw",
+    protocol.MeterKind.SWR: "swr_raw",
+    protocol.MeterKind.IDD: "idd_raw",
+    protocol.MeterKind.VDD: "vdd_raw",
+}

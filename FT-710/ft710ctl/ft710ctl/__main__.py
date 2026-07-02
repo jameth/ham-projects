@@ -110,8 +110,14 @@ def main() -> None:
     logging.basicConfig(level=logging.INFO)
 
     factory = _make_dead_factory() if args.no_radio else _make_serial_factory(args.port, args.baud)
-    radio = Radio(factory=factory)
-    on_startup = None if args.no_radio else radio.snapshot
+    if args.no_radio:
+        radio = Radio(factory=factory)
+        on_startup = None
+    else:
+        # Poll so front-panel changes (dial, mode, S-meter, TX meters)
+        # reach the UI; AI push mode is deliberately off in v1.
+        radio = Radio(factory=factory, smeter_poll_s=0.25, status_poll_s=1.0)
+        on_startup = radio.snapshot
     app = create_app(radio=radio, manage_radio_lifecycle=True, on_startup=on_startup)
 
     uvicorn.run(app, host="127.0.0.1", port=args.http_port, log_level="info")

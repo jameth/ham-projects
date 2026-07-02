@@ -231,6 +231,22 @@ class SmeterUpdate:
     raw: int
 
 
+class MeterKind(Enum):
+    S = "1"
+    COMP = "3"
+    ALC = "4"
+    PO = "5"
+    SWR = "6"
+    IDD = "7"
+    VDD = "8"
+
+
+@dataclass(frozen=True)
+class MeterUpdate:
+    kind: MeterKind
+    raw: int  # 0..255
+
+
 @dataclass(frozen=True)
 class AfGainUpdate:
     value: int
@@ -290,6 +306,7 @@ RadioUpdate = Union[
     "IfShiftUpdate",
     "FilterWidthUpdate",
     "SmeterUpdate",
+    "MeterUpdate",
     "AfGainUpdate",
     "RfGainUpdate",
     "SplitUpdate",
@@ -565,6 +582,10 @@ def encode_read_smeter() -> bytes:
     return b"SM0;"
 
 
+def encode_read_meter(kind: MeterKind) -> bytes:
+    return f"RM{kind.value};".encode("ascii")
+
+
 def encode_set_af_gain(value: int) -> bytes:
     if not (0 <= value <= 255):
         raise ValueError(f"AF gain {value} out of range 0..255")
@@ -753,6 +774,21 @@ def decode(frame: bytes) -> RadioUpdate:
         idx = int(frame[4:6])
         if 0 <= idx <= 23:
             return FilterWidthUpdate(index=idx)
+    if (
+        len(frame) == 10
+        and frame[:2] == b"RM"
+        and frame[-1:] == b";"
+        and frame[6:9] == b"000"
+        and frame[3:6].isdigit()
+    ):
+        try:
+            kind = MeterKind(chr(frame[2]))
+        except ValueError:
+            pass
+        else:
+            raw = int(frame[3:6])
+            if raw <= 255:
+                return MeterUpdate(kind=kind, raw=raw)
     if len(frame) == 7 and frame[:3] == b"SM0" and frame[-1:] == b";" and frame[3:6].isdigit():
         raw = int(frame[3:6])
         if 0 <= raw <= 255:

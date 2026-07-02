@@ -528,6 +528,33 @@ def test_decode_af_fft_rejects_old_11_byte_form():
     assert protocol.decode(raw) == protocol.UnknownFrame(raw=raw)
 
 
+# RM (READ METER) per CAT manual p.19: Read `RM P1 ;` with
+# P1 1: S  3: COMP  4: ALC  5: PO  6: SWR  7: IDD  8: VDD (2 is unused).
+# Answer `RM P1 P2 P2 P2 P3 P3 P3 ;` with P2 = 000-255, P3 = "000" fixed.
+METER_CASES = [
+    ("S", "1"), ("COMP", "3"), ("ALC", "4"), ("PO", "5"),
+    ("SWR", "6"), ("IDD", "7"), ("VDD", "8"),
+]
+
+
+@pytest.mark.parametrize("name,digit", METER_CASES)
+def test_encode_read_meter(name, digit):
+    kind = protocol.MeterKind[name]
+    assert protocol.encode_read_meter(kind) == f"RM{digit};".encode("ascii")
+
+
+@pytest.mark.parametrize("name,digit", METER_CASES)
+def test_decode_meter(name, digit):
+    kind = protocol.MeterKind[name]
+    frame = f"RM{digit}128000;".encode("ascii")
+    assert protocol.decode(frame) == protocol.MeterUpdate(kind=kind, raw=128)
+
+
+def test_decode_meter_rejects_bad_shapes():
+    for raw in (b"RM2128000;", b"RM6128001;", b"RM61280;", b"RM6xyz000;"):
+        assert protocol.decode(raw) == protocol.UnknownFrame(raw=raw)
+
+
 def test_encode_read_smeter():
     assert protocol.encode_read_smeter() == b"SM0;"
 

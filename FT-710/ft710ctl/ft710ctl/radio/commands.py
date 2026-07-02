@@ -26,6 +26,8 @@ class Radio:
         write_gap_s: float | None = None,
         reconnect_s: float = DEFAULT_RECONNECT_S,
         probe_timeout_s: float = DEFAULT_PROBE_TIMEOUT_S,
+        smeter_poll_s: float | None = None,
+        status_poll_s: float | None = None,
     ):
         port_kwargs: dict = {"on_fault": self._on_port_fault}
         if write_gap_s is not None:
@@ -36,6 +38,10 @@ class Radio:
         self._subscribers: list[Callable[[dict], None]] = []
         self._reconnect_s = reconnect_s
         self._probe_timeout_s = probe_timeout_s
+        self._smeter_poll_s = smeter_poll_s
+        self._status_poll_s = status_poll_s
+        self._smeter_poll_task: asyncio.Task | None = None
+        self._status_poll_task: asyncio.Task | None = None
         self._reconnect_task: asyncio.Task | None = None
         self._stopping = False
         # Quiescence accounting (Task 30): incremented when a read-back is
@@ -62,9 +68,26 @@ class Radio:
         await self.port.open()
         self._consumer = asyncio.create_task(self._consume_frames())
         self._set_port_state("connected")
+        if self._smeter_poll_s is not None:
+            self._smeter_poll_task = asyncio.create_task(
+                self._poll_loop(self._smeter_poll_s, (protocol.encode_read_smeter(),))
+            )
+        if self._status_poll_s is not None:
+            self._status_poll_task = asyncio.create_task(
+                self._poll_loop(self._status_poll_s, _STATUS_POLL_READS)
+            )
 
     async def stop(self) -> None:
         self._stopping = True
+        for task in (self._smeter_poll_task, self._status_poll_task):
+            if task is not None:
+                task.cancel()
+                try:
+                    await task
+                except asyncio.CancelledError:
+                    pass
+        self._smeter_poll_task = None
+        self._status_poll_task = None
         # Cancel any in-flight reconnect attempt first so it doesn't fight us.
         if self._reconnect_task is not None and not self._reconnect_task.done():
             self._reconnect_task.cancel()
@@ -326,6 +349,22 @@ class Radio:
         for frame in _SNAPSHOT_READS:
             await self._enqueue_read(frame)
 
+    async def _poll_loop(self, interval: float, frames: tuple[bytes, ...]) -> None:
+        """Periodically enqueue reads so front-panel changes reach the UI.
+
+        Skips ticks while disconnected (reconnect owns the port) and while a
+        single_shot is in flight (its captured frame must be its own answer).
+        """
+        while True:
+            await asyncio.sleep(interval)
+            if self.port_state != "connected" or self._single_shot_lock.locked():
+                continue
+            try:
+                for frame in frames:
+                    await self._enqueue_read(frame)
+            except PortClosed:
+                continue
+
     # ---------- reconnect (Task 41) ----------
 
     def _on_port_fault(self, exc: Exception) -> None:
@@ -421,6 +460,13 @@ _SNAPSHOT_READS: tuple[bytes, ...] = (
     b"SM0;", b"AG0;", b"RG0;",
     # CLAR
     b"CF000;",
+)
+
+# Status poll: tuning state that changes at the front panel, plus the
+# TX-side meters (ALC / PO / SWR) that only move while transmitting.
+_STATUS_POLL_READS: tuple[bytes, ...] = (
+    b"FA;", b"FB;", b"MD0;",
+    b"RM4;", b"RM5;", b"RM6;",
 )
 
 

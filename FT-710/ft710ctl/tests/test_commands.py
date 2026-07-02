@@ -944,6 +944,57 @@ async def test_stop_during_reconnect_cleans_up():
     assert radio._reconnect_task is None
 
 
+# ---------- polling ----------
+
+
+async def test_smeter_poll_enqueues_reads_and_updates_state():
+    fs = FakeSerial()
+    fs.on(b"SM0;", b"SM0123;")
+    radio = Radio(factory=lambda: fs, write_gap_s=0, smeter_poll_s=0.01)
+    await radio.start()
+    await asyncio.sleep(0.1)
+    assert fs.writes.count(b"SM0;") >= 2
+    assert radio.state.meters.smeter_raw == 123
+    await radio.stop()
+
+
+async def test_status_poll_reads_tuning_and_tx_meters():
+    fs = FakeSerial()
+    fs.on(b"RM6;", b"RM6015000;")
+    radio = Radio(factory=lambda: fs, write_gap_s=0, status_poll_s=0.01)
+    await radio.start()
+    await asyncio.sleep(0.1)
+    for frame in (b"FA;", b"FB;", b"MD0;", b"RM4;", b"RM5;", b"RM6;"):
+        assert frame in fs.writes, f"status poll should read {frame!r}"
+    assert radio.state.meters.swr_raw == 15
+    await radio.stop()
+
+
+async def test_no_polling_by_default():
+    fs = FakeSerial()
+    radio = Radio(factory=lambda: fs, write_gap_s=0)
+    await radio.start()
+    await asyncio.sleep(0.05)
+    assert fs.writes == []
+    await radio.stop()
+
+
+async def test_poll_survives_port_fault():
+    # Polls hitting a faulted port must swallow PortClosed and keep ticking,
+    # so polling resumes once the reconnect loop restores the link.
+    fs = FakeSerial()
+    radio = Radio(
+        factory=lambda: fs, write_gap_s=0, smeter_poll_s=0.01, reconnect_s=10.0
+    )
+    await radio.start()
+    fs.raise_on_next_write = IOError("simulated unplug")
+    await radio.set_span_khz(100)  # trigger the fault
+    await asyncio.sleep(0.1)
+    assert radio.port_state == "disconnected"
+    assert not radio._smeter_poll_task.done()
+    await radio.stop()
+
+
 # ---------- outstanding_reads accounting ----------
 
 

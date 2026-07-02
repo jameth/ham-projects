@@ -15,6 +15,21 @@ def test_apply_smeter_update():
     assert delta == {"field": "meters.smeter_raw", "value": 128}
 
 
+def test_apply_meter_update():
+    rs = state.RadioState()
+    delta = rs.apply(protocol.MeterUpdate(kind=protocol.MeterKind.SWR, raw=42))
+    assert rs.meters.swr_raw == 42
+    assert delta == {"field": "meters.swr_raw", "value": 42}
+
+
+def test_apply_meter_update_s_maps_to_smeter():
+    # RM1 (S) lands on the same field the SM answer feeds.
+    rs = state.RadioState()
+    delta = rs.apply(protocol.MeterUpdate(kind=protocol.MeterKind.S, raw=99))
+    assert rs.meters.smeter_raw == 99
+    assert delta == {"field": "meters.smeter_raw", "value": 99}
+
+
 def test_apply_af_fft_update():
     rs = state.RadioState()
     delta = rs.apply(protocol.AfFftUpdate(afft_att=2, osc_att=1, osc_time_index=3))
