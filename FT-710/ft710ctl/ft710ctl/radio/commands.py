@@ -16,6 +16,7 @@ from .port import PortClosed, RadioPort
 
 UNKNOWN_RING_SIZE = 100
 DEFAULT_RECONNECT_S = 2.0
+DEFAULT_PROBE_TIMEOUT_S = 1.0
 
 
 class Radio:
@@ -24,6 +25,7 @@ class Radio:
         factory,
         write_gap_s: float | None = None,
         reconnect_s: float = DEFAULT_RECONNECT_S,
+        probe_timeout_s: float = DEFAULT_PROBE_TIMEOUT_S,
     ):
         port_kwargs: dict = {"on_fault": self._on_port_fault}
         if write_gap_s is not None:
@@ -33,6 +35,7 @@ class Radio:
         self._consumer: asyncio.Task | None = None
         self._subscribers: list[Callable[[dict], None]] = []
         self._reconnect_s = reconnect_s
+        self._probe_timeout_s = probe_timeout_s
         self._reconnect_task: asyncio.Task | None = None
         self._stopping = False
         # Quiescence accounting (Task 30): incremented when a read-back is
@@ -346,6 +349,14 @@ class Radio:
                 self._consumer = asyncio.create_task(self._consume_frames())
                 # Reads queued before the fault died with the old queue.
                 self._outstanding_reads = 0
+                # Probe: the serial backend opens lazily, so reopen()
+                # "succeeds" even with the cable unplugged. Only an actual
+                # answer from the radio proves the link is back.
+                try:
+                    await self.single_shot(b"FA;", timeout=self._probe_timeout_s)
+                except (asyncio.TimeoutError, PortClosed):
+                    await self.port.close()
+                    continue
                 # Refresh state.
                 await self.snapshot()
                 self._set_port_state("connected")

@@ -827,6 +827,7 @@ async def test_reconnect_after_write_fault():
     fs_broken = FakeSerial()
     fs_broken.raise_on_next_write = IOError("simulated unplug")
     fs_fresh = FakeSerial()
+    fs_fresh.on(b"FA;", b"FA014250000;")  # answers the reconnect probe
     serials = iter([fs_broken, fs_fresh])
     radio = Radio(
         factory=lambda: next(serials),
@@ -859,6 +860,7 @@ async def test_reconnect_loop_keeps_retrying_until_reopen_succeeds():
     fs_broken = FakeSerial()
     fs_broken.raise_on_next_write = IOError("simulated unplug")
     fs_fresh = FakeSerial()
+    fs_fresh.on(b"FA;", b"FA014250000;")  # answers the reconnect probe
     attempts: list[int] = []
 
     def factory():
@@ -874,13 +876,46 @@ async def test_reconnect_loop_keeps_retrying_until_reopen_succeeds():
             return failing
         return fs_fresh
 
-    radio = Radio(factory=factory, write_gap_s=0, reconnect_s=0.02)
+    radio = Radio(factory=factory, write_gap_s=0, reconnect_s=0.02, probe_timeout_s=0.05)
     await radio.start()
     await radio.port.send(b"FA;")  # trigger first fault
     await asyncio.sleep(0.5)  # allow multiple reconnect iterations
 
     assert radio.port_state == "connected"
     assert len(attempts) >= 3
+    await radio.stop()
+
+
+async def test_reconnect_stays_disconnected_until_radio_answers():
+    """A port that opens but never answers must not flip the banner green.
+
+    With a lazily-opening serial (the real backend), reopen() always
+    "succeeds" even with the USB cable unplugged; only an actual answer
+    from the radio proves the link is back.
+    """
+    fs_broken = FakeSerial()
+    fs_broken.raise_on_next_write = IOError("simulated unplug")
+    fs_mute = FakeSerial()  # accepts writes, never answers
+    fs_alive = FakeSerial()
+    fs_alive.on(b"FA;", b"FA014250000;")
+    serials = iter([fs_broken, fs_mute, fs_alive])
+    radio = Radio(
+        factory=lambda: next(serials),
+        write_gap_s=0,
+        reconnect_s=0.02,
+        probe_timeout_s=0.05,
+    )
+    transitions: list[str] = []
+    radio.add_port_listener(transitions.append)
+    await radio.start()
+    await radio.port.send(b"FA;")  # trigger the fault
+    for _ in range(200):
+        await asyncio.sleep(0.01)
+        if radio.port_state == "connected":
+            break
+    assert radio.port_state == "connected"
+    # The mute serial cycle must not have produced a connected flap:
+    assert transitions == ["connected", "disconnected", "connected"]
     await radio.stop()
 
 
@@ -970,6 +1005,7 @@ async def test_reconnect_resets_outstanding_reads():
     # rebuilt from zero when the port comes back, not accumulate forever.
     from ft710ctl.radio import commands
     fs = FakeSerial()
+    fs.on(b"FA;", b"FA014250000;")  # answers the reconnect probe
     radio = Radio(factory=lambda: fs, write_gap_s=0, reconnect_s=0.01)
     await radio.start()
     radio._outstanding_reads = 7  # simulate reads lost in flight
@@ -979,7 +1015,7 @@ async def test_reconnect_resets_outstanding_reads():
         await asyncio.sleep(0.01)
         if radio.port_state == "connected" and radio._reconnect_task.done():
             break
-    # Post-reconnect the counter counts only the fresh snapshot reads
-    # (FakeSerial has no canned answers, so none have been settled).
-    assert radio._outstanding_reads == len(commands._SNAPSHOT_READS)
+    # Post-reconnect the counter counts only the fresh snapshot reads;
+    # of those only FA; has a canned answer, so one is already settled.
+    assert radio._outstanding_reads == len(commands._SNAPSHOT_READS) - 1
     await radio.stop()
