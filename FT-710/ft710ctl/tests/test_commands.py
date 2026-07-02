@@ -274,14 +274,16 @@ async def test_set_mode_non_enum_no_writes():
     await radio.stop()
 
 
-async def test_set_band_writes_bytes():
+async def test_set_band_writes_bytes_and_reads_back_tuning():
+    # BS has no Read form, but changing band moves VFO/mode/split state;
+    # the setter must refresh those explicitly.
     from ft710ctl.radio import protocol
     fs = FakeSerial()
     radio = Radio(factory=lambda: fs, write_gap_s=0)
     await radio.start()
     await radio.set_band(protocol.Band.M20)
     await asyncio.sleep(0.05)
-    assert b"BS05;" in fs.writes
+    assert fs.writes == [b"BS05;", b"FA;", b"FB;", b"MD0;", b"ST;"]
     await radio.stop()
 
 
@@ -295,13 +297,18 @@ async def test_set_band_non_enum_no_writes():
     await radio.stop()
 
 
-async def test_swap_vfo_writes_one_frame():
+async def test_swap_vfo_reads_back_tuning():
+    # SV has no Read form; both VFOs and mode change, so read them back.
     fs = FakeSerial()
+    fs.on(b"FA;", b"FA007074000;")
+    fs.on(b"FB;", b"FB014250000;")
     radio = Radio(factory=lambda: fs, write_gap_s=0)
     await radio.start()
     await radio.swap_vfo()
     await asyncio.sleep(0.05)
-    assert fs.writes == [b"SV;"]
+    assert fs.writes == [b"SV;", b"FA;", b"FB;", b"MD0;"]
+    assert radio.state.tuning.vfo_a_hz == 7_074_000
+    assert radio.state.tuning.vfo_b_hz == 14_250_000
     await radio.stop()
 
 
@@ -964,15 +971,15 @@ async def test_consumed_answer_decrements_outstanding_reads():
     await radio.stop()
 
 
-async def test_band_setter_does_not_change_outstanding_reads():
-    # BS has no Read form, so set_band must not bump the counter.
+async def test_band_setter_counts_its_read_backs():
+    # BS itself has no Read form; the four tuning read-backs are counted.
     from ft710ctl.radio import protocol
     fs = FakeSerial()
     radio = Radio(factory=lambda: fs, write_gap_s=0)
     await radio.start()
     await radio.set_band(protocol.Band.M20)
     await asyncio.sleep(0.05)
-    assert radio._outstanding_reads == 0
+    assert radio._outstanding_reads == 4
     await radio.stop()
 
 

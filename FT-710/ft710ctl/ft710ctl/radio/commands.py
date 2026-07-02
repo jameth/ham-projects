@@ -216,15 +216,23 @@ class Radio:
         await self.port.send(protocol.encode_set_mode(mode))
         await self._enqueue_read(protocol.encode_read_mode())
 
+    async def _read_back_tuning(self, include_split: bool = False) -> None:
+        await self._enqueue_read(protocol.encode_read_vfo_a())
+        await self._enqueue_read(protocol.encode_read_vfo_b())
+        await self._enqueue_read(protocol.encode_read_mode())
+        if include_split:
+            await self._enqueue_read(protocol.encode_read_split())
+
     async def set_band(self, band: protocol.Band) -> None:
         _require_enum(band, protocol.Band)
-        # BS has no Read form per manual; band change is reflected through
-        # VFO/mode reads that snapshot will pick up. Send the Set frame only.
+        # BS has no Read form per manual, but it moves VFO/mode/split.
         await self.port.send(protocol.encode_set_band(band))
+        await self._read_back_tuning(include_split=True)
 
     async def swap_vfo(self) -> None:
-        # No Read form. The post-swap state surface refreshes via snapshot.
+        # SV has no Read form; both VFOs and the mode change under it.
         await self.port.send(protocol.encode_swap_vfo())
+        await self._read_back_tuning()
 
     async def set_split(self, enabled: bool) -> None:
         await self.port.send(protocol.encode_set_split(enabled))
