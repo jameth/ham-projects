@@ -24,14 +24,14 @@ codebase this grows from).
 | Kiwi path | Daemon proxies the Kiwi | One origin; TX-mute/averaging/mixing server-side; browser stays simple |
 | CAT layer | Native Yaesu CAT (existing) | Beats hamlib: AI push later; can set DSP width, which hamlib couldn't |
 | Frontend | Vanilla JS, no build step | Proven in ft710ctl; waterfall is canvas either way |
-| Remote access | VPN overlay only (WireGuard/Tailscale) | No auth/TLS code to own; daemon binds LAN/tailnet |
+| Remote access | VPN only (user's existing L2VPN into the home net) | No auth/TLS code to own; daemon binds to the LAN; remote devices appear on it via VPN |
 | SuperSDR code | May be ported directly | Author's permission; candidates: dB calibration, cutesdr colormap, band plan, FIR design, EIBI loader |
 
 ## Architecture
 
 ```
 FT-710 ──USB serial──┐
-                     ├── shackd ──HTTP/WS──> browsers (rig chair, LAN, tailnet)
+                     ├── shackd ──HTTP/WS──> browsers (rig chair, LAN, VPN)
 KiwiSDR ──websocket──┘
 ```
 
@@ -81,10 +81,17 @@ rides along for the S-meter.
   and native CAT allows pushing width back to the rig (SuperSDR/hamlib could not).
 - One "tuning intent" handler regardless of source — not per-frame flag checks.
 
-**TX mute**: rig publishes `tx=True` (≤250 ms with polling; near-instant with AI
-push) → audio gate zeroes Kiwi frames until `tx=False` + ~500 ms hang. Server-side,
-identical for all clients. (M1 observes TX only — CW is keyed by other means; PTT
-*control* is M3.)
+**TX mute**: rig publishes `tx=True` → audio gate zeroes Kiwi frames until
+`tx=False` + ~500 ms hang. Server-side, identical for all clients. AI push (below)
+makes detection near-instant; polling fallback bounds it at one poll cycle. (M1
+observes TX only — CW is keyed by other means; PTT *control* is M3.)
+
+**AI push (M1)**: turn on the FT-710's auto-information mode so the radio announces
+freq/mode/width/TX changes instead of being polled. Requires reworking the serial
+read loop into a demultiplexer: unsolicited AI frames route to the state model while
+replies still match pending requests. Polling remains as fallback. Verify against
+the CAT manual which changes AI actually broadcasts; if TX state is not pushed, keep
+a fast dedicated TX poll.
 
 ## Error handling
 
@@ -115,12 +122,13 @@ identical for all clients. (M1 observes TX only — CW is keyed by other means; 
 ## Milestones
 
 - **M1 — SuperSDR replacement**: Kiwi proxy (waterfall + RX audio), canvas waterfall
-  with click-to-tune, two-way freq/mode/width sync, TX-detect Kiwi mute, adaptive
-  jitter buffer, config file, Linux + Windows. Done when a full operating session at
-  the rig chair happens with SuperSDR closed.
+  with click-to-tune, two-way freq/mode/width sync, AI push replacing polling (with
+  polling fallback), TX-detect Kiwi mute, adaptive jitter buffer, config file,
+  Linux + Windows. Done when a full operating session at the rig chair happens with
+  SuperSDR closed.
 - **M2 — station server**: FT-710 USB-codec RX audio, dual audio in browser with
-  balance/mix and HamMixer-style delay alignment, AI push replaces polling, verified
-  remote session over the tailnet from a phone.
+  balance/mix and HamMixer-style delay alignment, verified remote session over the
+  VPN from a phone.
 - **M3 — full remote op**: PTT control with heartbeat + TX watchdog, TX audio
   uplink, voice/CW memories, EIBI/DX-cluster overlays, logging integration.
 
