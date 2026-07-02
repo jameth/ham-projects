@@ -33,3 +33,4 @@ KH1/KH1 Owner's Manual*.pdf
 # Only the user's own research notes are committed from FTX1/
 FTX1/*
 !FTX1/FTX-1_Optima_Research_Guide.md
+.worktrees/
