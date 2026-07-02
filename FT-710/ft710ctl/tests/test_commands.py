@@ -949,3 +949,37 @@ async def test_unsolicited_frame_does_not_underflow_outstanding_reads():
     await asyncio.sleep(0.05)
     assert radio._outstanding_reads == 0
     await radio.stop()
+
+
+async def test_unparseable_answer_still_decrements_outstanding_reads():
+    # An answer the decoder can't parse is still the answer to our read.
+    # With AI off, every inbound frame settles one outstanding read; the
+    # counter must not leak just because decode fell through to UnknownFrame.
+    fs = FakeSerial()
+    fs.on(b"SS07;", b"SS07999XX;")  # garbage answer
+    radio = Radio(factory=lambda: fs, write_gap_s=0)
+    await radio.start()
+    await radio._enqueue_read(b"SS07;")
+    await asyncio.sleep(0.05)
+    assert radio._outstanding_reads == 0
+    await radio.stop()
+
+
+async def test_reconnect_resets_outstanding_reads():
+    # Reads queued before a fault never get answers; the counter must be
+    # rebuilt from zero when the port comes back, not accumulate forever.
+    from ft710ctl.radio import commands
+    fs = FakeSerial()
+    radio = Radio(factory=lambda: fs, write_gap_s=0, reconnect_s=0.01)
+    await radio.start()
+    radio._outstanding_reads = 7  # simulate reads lost in flight
+    fs.raise_on_next_write = IOError("simulated unplug")
+    await radio.set_span_khz(100)  # triggers the fault
+    for _ in range(100):
+        await asyncio.sleep(0.01)
+        if radio.port_state == "connected" and radio._reconnect_task.done():
+            break
+    # Post-reconnect the counter counts only the fresh snapshot reads
+    # (FakeSerial has no canned answers, so none have been settled).
+    assert radio._outstanding_reads == len(commands._SNAPSHOT_READS)
+    await radio.stop()

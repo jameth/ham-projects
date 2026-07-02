@@ -125,6 +125,10 @@ class Radio:
             ):
                 self._captured_frame.set_result(frame)
                 continue
+            # With AI disabled every inbound frame answers one of our reads,
+            # so settle the counter even if the frame doesn't parse.
+            if self._outstanding_reads > 0:
+                self._outstanding_reads -= 1
             update = protocol.decode(frame)
             if isinstance(update, protocol.UnknownFrame):
                 self.unknown_frames.append({
@@ -133,8 +137,6 @@ class Radio:
                 })
             delta = self.state.apply(update)
             if delta is not None:
-                if self._outstanding_reads > 0:
-                    self._outstanding_reads -= 1
                 for cb in list(self._subscribers):
                     try:
                         cb(delta)
@@ -342,6 +344,8 @@ class Radio:
                 # Bring the port back up.
                 await self.port.open()
                 self._consumer = asyncio.create_task(self._consume_frames())
+                # Reads queued before the fault died with the old queue.
+                self._outstanding_reads = 0
                 # Refresh state.
                 await self.snapshot()
                 self._set_port_state("connected")
