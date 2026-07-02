@@ -15,6 +15,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from .radio import protocol
+from .radio.port import PortClosed
 from .radio.state import to_jsonable
 
 
@@ -162,18 +163,25 @@ def create_app(
         await websocket.send_json({"op": "port", "state": radio.port_state})
 
         loop = asyncio.get_running_loop()
+        # Keep strong references to in-flight send tasks: asyncio holds only
+        # weak refs, so an unreferenced task can be garbage-collected mid-send.
+        send_tasks: set[asyncio.Task] = set()
+
+        def _spawn_send(payload: dict) -> None:
+            task = loop.create_task(_send_safe(websocket, payload))
+            send_tasks.add(task)
+            task.add_done_callback(send_tasks.discard)
 
         def _on_delta(delta: dict) -> None:
             # Fired from the consumer task. Schedule send on the same loop.
-            payload = {
+            _spawn_send({
                 "op": "patch",
                 "field": delta["field"],
                 "value": to_jsonable(delta["value"]),
-            }
-            loop.create_task(_send_safe(websocket, payload))
+            })
 
         def _on_port(state: str) -> None:
-            loop.create_task(_send_safe(websocket, {"op": "port", "state": state}))
+            _spawn_send({"op": "port", "state": state})
 
         radio.subscribe(_on_delta)
         radio.add_port_listener(_on_port)
@@ -189,6 +197,13 @@ def create_app(
                         await websocket.send_json(
                             {"op": "error", "reason": str(exc), "request_id": request_id}
                         )
+                        continue
+                    except PortClosed:
+                        await websocket.send_json({
+                            "op": "error",
+                            "reason": "radio disconnected; command not sent",
+                            "request_id": request_id,
+                        })
                         continue
                     await websocket.send_json({"op": "ack", "request_id": request_id})
                 else:

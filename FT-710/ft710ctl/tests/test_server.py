@@ -213,6 +213,37 @@ def test_ws_set_unknown_field_returns_error():
     assert radio.calls == []
 
 
+def test_ws_set_during_disconnect_returns_error_and_keeps_socket():
+    # A set that hits a faulted/closed port must answer with an error op,
+    # not crash the websocket handler.
+    from ft710ctl.radio.port import PortClosed
+
+    class _DisconnectedRadio(_StubRadio):
+        def __getattr__(self, name):
+            if name.startswith("set_") or name == "swap_vfo":
+                async def _raise(*args, **kwargs):
+                    raise PortClosed("port faulted; awaiting reconnect")
+                return _raise
+            raise AttributeError(name)
+
+    radio = _DisconnectedRadio()
+    app = create_app(radio=radio)
+    client = TestClient(app)
+    with client.websocket_connect("/ws") as ws:
+        ws.receive_json()  # snapshot
+        ws.receive_json()  # port state
+        ws.send_json({"op": "set", "field": "scope.span_khz", "value": 100, "request_id": "r9"})
+        msg = ws.receive_json()
+        assert msg["op"] == "error"
+        assert msg["request_id"] == "r9"
+        assert "disconnected" in msg["reason"]
+        # The socket must still be alive and serving:
+        ws.send_json({"op": "set", "field": "scope.bogus", "value": 1, "request_id": "r10"})
+        msg2 = ws.receive_json()
+        assert msg2["op"] == "error"
+        assert msg2["request_id"] == "r10"
+
+
 def test_ws_set_swap_vfo_ignores_value():
     radio = _StubRadio()
     app = create_app(radio=radio)
