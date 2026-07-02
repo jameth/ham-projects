@@ -63,16 +63,16 @@ function applySnapshot(snap) {
 }
 
 function applyPatch(field, value) {
+  // Composite deltas that don't map 1:1 onto a state leaf:
+  if (field === "tuning.clar") {
+    state.tuning.clar_rx_enabled = value.rx;
+    state.tuning.clar_tx_enabled = value.tx;
+    return;
+  }
   const [section, ...rest] = field.split(".");
   const path = rest.join(".");
   if (!state[section]) state[section] = {};
-  // For dotted leaves like "scope.af_fft.mode", store under the dotted leaf
-  // (keeps the mirror flat and simple to read).
-  if (path.includes(".")) {
-    state[section][path] = value;
-  } else {
-    state[section][path] = value;
-  }
+  state[section][path] = value;
 }
 
 function handleMessage(msg) {
@@ -219,13 +219,42 @@ function pushIntoElement(el, value) {
   el.value = String(value);
 }
 
+// Trailing throttle for range sliders: a drag fires dozens of input events;
+// each set becomes two serial frames, so unthrottled drags queue seconds of
+// traffic behind a moving target. The final value always gets sent.
+const SLIDER_SEND_INTERVAL_MS = 125;
+
+function makeThrottledSender(field) {
+  let timer = null;
+  let lastSent = 0;
+  let pendingValue;
+  const fire = () => {
+    timer = null;
+    lastSent = Date.now();
+    sendSet(field, pendingValue).catch((err) => {
+      console.warn(`set ${field}=${pendingValue} failed:`, err.message);
+    });
+  };
+  return (value) => {
+    pendingValue = value;
+    if (timer !== null) return;
+    const wait = Math.max(0, SLIDER_SEND_INTERVAL_MS - (Date.now() - lastSent));
+    timer = setTimeout(fire, wait);
+  };
+}
+
 function bindDataFieldElements() {
   document.querySelectorAll("[data-field]").forEach((el) => {
     if (el.classList.contains("radio-group")) return;  // handled below
     const field = el.dataset.field;
-    const eventName =
-      el.tagName === "SELECT" || el.type === "checkbox" ? "change" : "input";
-    el.addEventListener(eventName, () => {
+    if (el.type === "range") {
+      const send = makeThrottledSender(field);
+      el.addEventListener("input", () => send(coerceFromInput(el)));
+      return;
+    }
+    // Everything else (selects, checkboxes, number/text inputs) commits on
+    // "change" — number inputs must not retune per keystroke while typing.
+    el.addEventListener("change", () => {
       const value = coerceFromInput(el);
       sendSet(field, value).catch((err) => {
         console.warn(`set ${field}=${value} failed:`, err.message);
@@ -295,21 +324,57 @@ function renderScopeRefDisplay() {
   }
 }
 
-// Meters: render the S-meter bar from meters.smeter_raw (0..255).
-function renderSmeter() {
-  const fill = document.getElementById("meters-smeter-fill");
-  const display = document.getElementById("meters-smeter-display");
-  const raw = state.meters.smeter_raw;
-  if (fill) {
-    const pct = raw == null ? 0 : Math.min(100, Math.max(0, (raw / 255) * 100));
-    fill.style.width = `${pct.toFixed(1)}%`;
-  }
-  if (display) {
-    display.textContent = raw == null ? "—" : String(raw);
+// Meters: render bar meters from raw 0..255 readings.
+const METER_BARS = [
+  ["meters-smeter-fill", "meters-smeter-display", "smeter_raw"],
+  ["meters-swr-fill", "meters-swr-display", "swr_raw"],
+  ["meters-po-fill", "meters-po-display", "po_raw"],
+  ["meters-alc-fill", "meters-alc-display", "alc_raw"],
+];
+
+function renderMeterBars() {
+  for (const [fillId, displayId, key] of METER_BARS) {
+    const fill = document.getElementById(fillId);
+    const display = document.getElementById(displayId);
+    const raw = state.meters[key];
+    if (fill) {
+      const pct = raw == null ? 0 : Math.min(100, Math.max(0, (raw / 255) * 100));
+      fill.style.width = `${pct.toFixed(1)}%`;
+    }
+    if (display) {
+      display.textContent = raw == null ? "—" : String(raw);
+    }
   }
 }
 
-registerRenderer(renderSmeter);
+registerRenderer(renderMeterBars);
+
+// Filter width: SH P3 is an index whose bandwidth depends on the mode group
+// (CAT manual Table 3). Label the options in Hz where the table defines one.
+const SH_BANDWIDTH_HZ = {
+  ssb: [null, 300, 400, 600, 850, 1100, 1200, 1500, 1650, 1800, 1950, 2100,
+        2250, 2400, 2450, 2500, 2600, 2700, 2800, 2900, 3000, 3200, 3500, 4000],
+  cw:  [null, 50, 100, 150, 200, 250, 300, 350, 400, 450, 500, 600,
+        800, 1200, 1400, 1700, 2000, 2400, 3000, 3200, 3500, 4000, null, null],
+};
+const SH_MODE_GROUP = {
+  LSB: "ssb", USB: "ssb",
+  CW_U: "cw", CW_L: "cw", DATA_L: "cw", DATA_U: "cw", PSK: "cw",
+};
+
+function renderFilterWidthLabels() {
+  const sel = document.getElementById("rx-filter-width");
+  if (!sel) return;
+  const table = SH_BANDWIDTH_HZ[SH_MODE_GROUP[state.tuning.mode]] || null;
+  sel.querySelectorAll("option").forEach((opt) => {
+    const idx = Number(opt.value);
+    const hz = table ? table[idx] : null;
+    opt.textContent =
+      idx === 0 ? "0 (default)" : hz != null ? `${hz} Hz` : String(idx);
+  });
+}
+
+registerRenderer(renderFilterWidthLabels);
 
 registerRenderer(renderDataFieldElements);
 registerRenderer(renderScopeRefDisplay);

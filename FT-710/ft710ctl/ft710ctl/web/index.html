@@ -97,14 +97,32 @@
       </div>
 
       <div class="field">
-        <label for="scope-af-fft">AF-FFT</label>
-        <select id="scope-af-fft" data-field="scope.af_fft.mode">
-          <option value="AF_FFT_0DB">AF-FFT 0 dB</option>
-          <option value="AF_FFT_10DB">AF-FFT 10 dB</option>
-          <option value="AF_FFT_20DB">AF-FFT 20 dB</option>
-          <option value="OSC_0DB">Oscilloscope 0 dB</option>
-          <option value="OSC_10DB">Oscilloscope 10 dB</option>
-          <option value="OSC_20DB">Oscilloscope 20 dB</option>
+        <label for="scope-af-fft-att">AF-FFT ATT</label>
+        <select id="scope-af-fft-att" data-field="scope.af_fft.afft_att">
+          <option value="0">0 dB</option>
+          <option value="1">10 dB</option>
+          <option value="2">20 dB</option>
+        </select>
+      </div>
+
+      <div class="field">
+        <label for="scope-osc-att">OSC level ATT</label>
+        <select id="scope-osc-att" data-field="scope.af_fft.osc_att">
+          <option value="0">0 dB</option>
+          <option value="1">10 dB</option>
+          <option value="2">20 dB</option>
+        </select>
+      </div>
+
+      <div class="field">
+        <label for="scope-osc-time">OSC time</label>
+        <select id="scope-osc-time" data-field="scope.af_fft.osc_time_index">
+          <option value="0">1 ms</option>
+          <option value="1">3 ms</option>
+          <option value="2">10 ms</option>
+          <option value="3">30 ms</option>
+          <option value="4">100 ms</option>
+          <option value="5">300 ms</option>
         </select>
       </div>
     </section>
@@ -342,6 +360,30 @@
         <div>
           <div class="meter-bar"><div class="meter-bar__fill" id="meters-smeter-fill"></div></div>
           <span id="meters-smeter-display">—</span>
+        </div>
+      </div>
+
+      <div class="field">
+        <label>SWR</label>
+        <div>
+          <div class="meter-bar"><div class="meter-bar__fill" id="meters-swr-fill"></div></div>
+          <span id="meters-swr-display">—</span>
+        </div>
+      </div>
+
+      <div class="field">
+        <label>PO</label>
+        <div>
+          <div class="meter-bar"><div class="meter-bar__fill" id="meters-po-fill"></div></div>
+          <span id="meters-po-display">—</span>
+        </div>
+      </div>
+
+      <div class="field">
+        <label>ALC</label>
+        <div>
+          <div class="meter-bar"><div class="meter-bar__fill" id="meters-alc-fill"></div></div>
+          <span id="meters-alc-display">—</span>
         </div>
       </div>
 
