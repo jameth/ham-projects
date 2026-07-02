@@ -131,6 +131,11 @@ its own fast cycle (~100-250 ms) rather than the 1 s meter poll.
   delay alignment, verified remote session over the VPN from a phone.
 - **M3 — full remote op**: PTT control with heartbeat + TX watchdog, TX audio
   uplink, voice/CW memories, EIBI/DX-cluster overlays, logging integration.
+- **M4 — station eyes**: webcam feed of the rig's front panel/screen in the web UI,
+  served by the daemon (USB camera on the station box; MJPEG stream as the simple
+  cross-platform baseline, WebRTC only if latency/bandwidth demands it). Gives
+  remote sessions visual confirmation of the radio's actual state — the trust
+  anchor for everything CAT reports.
 
 **YAGNI (deferred until proven needed)**: multi-rig support, hamlib backend, second
 Kiwi RX, app-level auth, waterfall recording.
