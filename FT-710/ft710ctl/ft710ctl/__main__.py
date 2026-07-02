@@ -38,55 +38,12 @@ def _make_serial_factory(device: str, baud: int):
     """Build a SerialLike factory backed by pyserial-asyncio."""
     import serial_asyncio  # imported lazily so unit tests don't need it
 
-    class _AsyncSerial:
-        def __init__(self):
-            self._transport = None
-            self._protocol = None
-            self._reader: asyncio.StreamReader | None = None
-            self._writer: asyncio.StreamWriter | None = None
-            self._inbound: asyncio.Queue[bytes] = asyncio.Queue()
-            self._reader_task: asyncio.Task | None = None
+    from .radio.serialio import AsyncSerial
 
-        async def _ensure_open(self) -> None:
-            if self._writer is not None:
-                return
-            reader, writer = await serial_asyncio.open_serial_connection(
-                url=device, baudrate=baud
-            )
-            self._reader = reader
-            self._writer = writer
-            self._reader_task = asyncio.create_task(self._read_loop())
+    async def opener():
+        return await serial_asyncio.open_serial_connection(url=device, baudrate=baud)
 
-        async def _read_loop(self) -> None:
-            assert self._reader is not None
-            buf = bytearray()
-            while True:
-                chunk = await self._reader.read(64)
-                if not chunk:
-                    return
-                for b in chunk:
-                    buf.append(b)
-                    if b == ord(";"):
-                        await self._inbound.put(bytes(buf))
-                        buf = bytearray()
-
-        async def write(self, data: bytes) -> None:
-            await self._ensure_open()
-            assert self._writer is not None
-            self._writer.write(data)
-            await self._writer.drain()
-
-        async def read_frame(self) -> bytes:
-            await self._ensure_open()
-            return await self._inbound.get()
-
-        def close(self) -> None:
-            if self._reader_task is not None:
-                self._reader_task.cancel()
-            if self._writer is not None:
-                self._writer.close()
-
-    return _AsyncSerial
+    return lambda: AsyncSerial(opener=opener)
 
 
 def main() -> None:
