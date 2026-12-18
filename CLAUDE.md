@@ -18,7 +18,6 @@ building RF components for end-fed HF antenna systems.
 | `common-mode-choke/` | CM choke for end-fed HF antenna feedline. 4 designs using FT-240-31/43 cores with RG316 coax or bifilar magnet wire. Includes Python impedance calculator. | Designed, ready to build |
 | `9-1-unun/` | 9:1 unun for end-fed random wire antenna. Trifilar autotransformer on FT-240-43/31. 3 design variants. Includes performance simulation. | Designed, ready to build |
 | `49-1-unun/` | 49:1 unun (EFHW transformer) for end-fed half-wave antenna. Tapped autotransformer with compensation capacitor. 4 design variants. Includes leakage inductance model. | Designed, ready to build |
-| `hytera-rd622/` | Hytera RD622 U(1) 70 cm DMR repeater, planned ZDL repeater on Utah Hill on the AmComm network. Research on hardware, CPS/firmware, networking; service manual in `reference/`. | Researched, bench next |
 
 ## Cross-Project Notes
 
